@@ -49,6 +49,37 @@
   .empty { text-align: center; padding: 30px 10px; }
   .empty p { margin: 0 0 14px; }
   .note { font-size: 12px; color: var(--muted); margin-top: 6px; white-space: pre-line; }
+  /* With a monitor (body.hasmon) the full page is the monitor's Settings: This PC first, then CanvasFrame; the TV wall and
+     connections only after "Show". Without one it stays the CanvasFrame hub. */
+  body.hasmon .nomon, body:not(.hasmon) .monset { display: none !important; }
+  body.hasmon #main { display: flex; flex-direction: column; }
+  body.hasmon #pcBox { order: 1; } body.hasmon #cfBox { order: 2; } body.hasmon #wallBox { order: 3; }
+  body.hasmon #addedBox { order: 4; } body.hasmon #ver { order: 5; } body.hasmon #emptyBox { order: 0; }
+  body.hasmon:not(.showtvs) #wallBox, body.hasmon:not(.showtvs) #addedBox { display: none !important; }
+  body.hasmon #pcBox h2 { margin-top: 0; }
+  /* Monitor view (body.mview) vs the full page */
+  body.mview #main > :not(#monBox) { display: none !important; }
+  body:not(.mview) #monBox { display: none; }
+  body.mview .fullonly, body:not(.mview) .monlonly { display: none; }
+  .msave { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding-top: 14px; margin-top: 6px; border-top: 1px solid var(--line); }
+  .msave .sub { flex: 1; min-width: 220px; }
+  /* Your monitor */
+  .mname { font-size: 15px; color: var(--muted); margin-left: 10px; font-weight: 400; }
+  h2 .hint { font-size: 12px; color: var(--muted); margin-left: 10px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .mnow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .mnow .chip { font-size: 12px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+  .mnow .chip.on { color: var(--text); border-color: var(--accent); }
+  .fixbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 12px; margin: 4px 0 10px;
+    border: 1px solid var(--warn); border-radius: 10px; color: var(--text); }
+  .fixbar[hidden] { display: none; }
+  .fixbar span { flex: 1; min-width: 200px; font-size: 13px; }
+  .msl { display: flex; align-items: center; gap: 10px; flex: none; }
+  .msl input[type=range] { width: 220px; max-width: 46vw; accent-color: var(--accent); }
+  .msl output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  .mplan { margin: 0 0 6px; padding-left: 20px; line-height: 1.6; }
+  .mplan li.change { color: var(--warn); }
+  .mrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .pref.locked { opacity: .55; }
 </style>
 <script>
 /* Look and mode: the shared choice from the TVs (opt:look), Auto following Windows' light/dark setting. */
@@ -72,13 +103,16 @@ applyLook();
       <div class="brandmark" id="brandMark" aria-hidden="true"></div>
       <div>
         <div class="kicker">CanvasFrame · this PC</div>
-        <h1>Your TVs</h1>
+        <h1>Settings</h1>
         <div class="sub" id="model"></div>
       </div>
     </div>
     <div class="row" style="flex:none">
-      <span class="pill"><i class="dot" id="liveDot"></i><span id="liveText">Starting…</span></span>
-      <button class="pill" id="addBtn">Add a TV</button>
+      <span class="pill fullonly nomon"><i class="dot" id="liveDot"></i><span id="liveText">Starting…</span></span>
+      <button class="pill fullonly nomon" id="addBtn">Add a TV</button>
+      <button class="pill fullonly" id="toMon" hidden>‹ PC monitor</button>
+      <button class="pill fullonly monset" id="openCf" title="The TV's CanvasFrame dashboard: home screen, photos and all your TVs">Open CanvasFrame ›</button>
+      <button class="pill monlonly" id="toFull" title="Your TVs and this PC's settings">Settings ›</button>
     </div>
   </header>
 
@@ -89,18 +123,42 @@ applyLook();
       <button class="on" onclick="openAdd()">Add a CanvasFrame TV</button>
     </div>
 
+    <!-- Monitor view: like a monitor's own menu. The TV this PC uses as its screen, adjusted live (TV API /api/pc,
+         /api/pc/picture); "Save as wake settings" makes a wake put this picture back. Everything else is behind Settings ›. -->
+    <div id="monBox" hidden>
+      <div class="fixbar" id="monFix" hidden></div>
+      <div class="card" id="mPicCard"><div class="sub" id="mPicNote">Reading the picture settings…</div><div id="mPic"></div>
+        <div class="msave">
+          <button class="on" id="mSave">Save as wake settings</button>
+          <span class="sub" id="mSaveNote"></span>
+        </div>
+      </div>
+    </div>
+
     <div id="wallBox" hidden>
-      <h2 style="margin-top:0">Right now</h2>
+      <h2 style="margin-top:0">Your TVs <span class="hint">click a TV to open its CanvasFrame dashboard</span></h2>
       <div class="card"><div class="wall" id="wall"></div>
-        <p class="sub" style="margin:12px 0 0">What each screen shows, dimmed like its backlight. Click a TV to open its dashboard; the buttons act on it right away.</p></div>
+        <p class="sub" style="margin:12px 0 0">What each screen shows right now, dimmed like its backlight. The buttons under a TV act on it right away.</p></div>
     </div>
 
     <div id="pcBox" hidden>
       <h2>This PC</h2>
       <div class="card">
         <div class="pref">
-          <div class="txt"><b>Monitor for this PC</b><span>The TV this computer uses as its screen: when the display wakes, the TV switches to the computer (with its picture mode); when it turns off, the TV goes back to CanvasFrame. Choose the input and picture mode on that TV's dashboard (Remote → Your computer).</span></div>
+          <div class="txt"><b>Monitor for this PC</b><span>The TV this computer uses as its screen: when the display wakes, the TV switches to the computer (with its picture mode); when it turns off, the TV goes back to CanvasFrame. Its picture and wake settings: <a href="#" id="monLink" style="color:inherit">PC monitor</a>.</span></div>
           <select id="monSel"></select>
+        </div>
+        <div class="pref monrow" hidden>
+          <div class="txt"><b>Computer's input</b><span>Where this PC's cable is plugged in on the monitor.</span></div>
+          <select id="mInput"></select>
+        </div>
+        <div class="pref monrow" hidden>
+          <div class="txt"><b>When the display turns off</b><span>Only if the computer's input is on screen at that moment.</span></div>
+          <select id="mOff"><option value="home">Open CanvasFrame</option><option value="saver">Start the screen saver</option><option value="none">Stay on the computer</option></select>
+        </div>
+        <div class="pref monrow" hidden>
+          <div class="txt"><b>Wake over apps too</b><span>Off: a waking PC only takes over from CanvasFrame, the screen saver, standby or its own input, so a show someone is watching isn't interrupted.</span></div>
+          <label class="switch"><input type="checkbox" id="mTake"><span></span></label>
         </div>
         <div class="pref" id="svcRow">
           <div class="txt"><b>Also at the login screen</b><span id="svcDesc">While nobody is signed in to Windows, this app isn't running: a small Windows service does it then. Installing it asks for administrator permission once.</span></div>
@@ -114,10 +172,25 @@ applyLook();
       </div>
     </div>
 
+    <div id="cfBox" class="monset">
+      <h2>CanvasFrame</h2>
+      <div class="card">
+        <div class="pref">
+          <div class="txt"><b>CanvasFrame on your TVs</b><span>The home screen, photos, screen savers and all your TVs: on the monitor's CanvasFrame dashboard.</span></div>
+          <button class="on" id="openCf2">Open CanvasFrame ›</button>
+        </div>
+        <div class="pref">
+          <div class="txt"><b>Your TVs and connections</b><span>What each TV shows right now, and the TVs this PC connects to.</span></div>
+          <button id="tvsToggle">Show</button>
+        </div>
+      </div>
+    </div>
+
     <div id="addedBox" hidden>
-      <h2>TVs added to this PC</h2>
+      <h2>TVs this PC connects to</h2>
       <div class="card"><div id="addedList"></div>
-        <p class="sub" style="margin:12px 0 0">This PC reads every linked TV through these. A TV with its own API key here can also be controlled when its dashboard has sign-in on.</p></div>
+        <p class="sub" style="margin:12px 0 0">CanvasFrame on this PC talks to your TVs through these. A saved API key lets this PC control that TV while its dashboard sign-in is on; the other TVs are found through them.</p>
+        <button class="monset" id="addBtn2" style="margin-top:12px">Add a TV</button></div>
     </div>
     <p class="sub" id="ver" style="margin-top:28px"></p>
   </section>
@@ -179,6 +252,9 @@ function brandSvg(b) {
     `fill="#fff" text-anchor="middle" letter-spacing="${big ? 0 : -1}">${x.text}</text></svg>`;
 }
 $('#brandMark').innerHTML = brandSvg('');
+const MONITOR_SVG = '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" rx="15" fill="#3a3f47"/>'
+  + '<rect x="13" y="16" width="38" height="25" rx="3" fill="none" stroke="#fff" stroke-width="3.5"/>'
+  + '<path d="M26 48h12M32 41v7" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>';
 
 // ---- same photo together: the photo each synced TV shows right now (mirror of the dashboard's sharedPhotoFor)
 const siteItem = (v, k) => (v && v.items && v.items[k] && !v.items[k].x && v.items[k].d) || null;
@@ -227,7 +303,9 @@ function render() {
   const tvs = S.tvs, added = tvs.filter(t => t.added);
   const l = siteItem(S.site, 'opt:look');
   if (l && l.look + l.mode !== lookSig) { lookSig = l.look + l.mode; applyLook(l.look, l.mode); }
-  $('#model').textContent = S.machine + (tvs.length ? ' · ' + tvs.length + ' TV' + (tvs.length === 1 ? '' : 's') : '');
+  if (!view || (view === 'mon' && !monTv())) setView(monTv() ? 'mon' : 'full');
+  if (!monTv()) $('#model').textContent = S.machine + (tvs.length ? ' · ' + tvs.length + ' TV' + (tvs.length === 1 ? '' : 's') : '');
+  applyHeader();
   const online = tvs.filter(t => t.state && t.state !== 'away').length;
   $('#liveDot').className = 'dot ' + (!tvs.length ? '' : online ? 'ok' : 'bad');
   $('#liveText').textContent = !tvs.length ? 'No TVs yet' : online + ' of ' + tvs.length + ' online';
@@ -323,7 +401,7 @@ function renderPc() {
       + (m.last ? ' Last: ' + m.last + (m.lastAt ? ' (' + m.lastAt + ')' : '') : '');
 }
 $('#monSel').addEventListener('change', async e => {
-  try { S = await local('monitor', { id: e.target.value }); render(); toast(e.target.value ? 'This PC now follows ' + e.target.selectedOptions[0].textContent : 'Monitor off'); } catch (err) { toast(err.message); }
+  try { S = await local('monitor', { id: e.target.value }); render(); toast(e.target.value ? 'This PC now follows ' + e.target.selectedOptions[0].textContent : 'Monitor off'); setView(e.target.value ? 'mon' : 'full'); } catch (err) { toast(err.message); }
 });
 $('#svcOn').addEventListener('change', async e => {
   const on = e.target.checked, row = $('#svcRow');
@@ -336,6 +414,179 @@ $('#svcOn').addEventListener('change', async e => {
 $('#winOn').addEventListener('change', async e => {
   try { S = await local('withWindows', { on: e.target.checked }); render(); } catch (err) { toast(err.message); }
 });
+
+// ---- Monitor view: the TV this PC uses as its screen, like a monitor's own menu (TV API: /api/pc, /api/pc/picture,
+// /api/inputs). Opens first whenever a monitor is chosen; "Settings ›" shows the full page (TVs, this PC).
+const M = { id: '', pc: null, pic: null, inputs: null, picAt: 0, loading: false, sending: 0 };
+let view = '';   // 'mon' | 'full'
+const monTv = () => S && S.monitor && S.monitor.id ? S.tvs.find(t => t.id === S.monitor.id) : null;
+function setView(v) {
+  const t = monTv();
+  view = t ? v : 'full';
+  document.body.classList.toggle('mview', view === 'mon');
+  $('#toMon').hidden = !t;
+  $('#monBox').hidden = !t;
+  document.querySelectorAll('.monrow').forEach(r => { r.hidden = !t; });
+  applyHeader();
+  if (view === 'mon') { window.scrollTo(0, 0); loadMonitor(true); }
+}
+function applyHeader() {
+  const t = monTv(), mon = view === 'mon' && t;
+  // The monitor's own screens stay plain ("Monitor" / "Monitor · Settings"); TV names start inside CanvasFrame.
+  document.body.classList.toggle('hasmon', !!t);
+  document.querySelector('header .kicker').textContent = mon ? '' : t ? 'Monitor' : 'CanvasFrame · this PC';
+  document.querySelector('header h1').textContent = mon ? 'Monitor' : t ? 'Settings' : 'Your TVs';
+  $('#brandMark').innerHTML = t ? MONITOR_SVG : brandSvg('');
+  if (t) $('#model').textContent = '';
+}
+async function loadMonitor(force) {
+  const t = monTv();
+  if (!t || M.loading) return;
+  if (t.id !== M.id) Object.assign(M, { id: t.id, pc: null, pic: null, inputs: null, picAt: 0 });
+  M.loading = true;
+  try {
+    M.pc = await tvApi(t.id, 'pc');
+    if (!M.inputs) M.inputs = ((await tvApi(t.id, 'inputs')) || {}).inputs || [];
+    // The picture read takes a second or two on the TV: every 15 s, at once when asked, never while a control is held.
+    const holding = document.activeElement && document.activeElement.closest && document.activeElement.closest('#mPic');
+    if (view === 'mon' && M.pc.pictureControls && !M.sending && (force || (!holding && Date.now() - M.picAt > 15000))) {
+      M.picAt = Date.now();
+      try { M.pic = await tvApi(t.id, 'pc/picture'); } catch (e) { M.pic = { onPc: false, note: e.message }; }
+    }
+  } catch (e) {
+    M.pc = null;
+    $('#mPicNote').textContent = (t.name || 'The TV') + " isn't answering: " + e.message; $('#mPicNote').hidden = false;
+  }
+  M.loading = false;
+  renderMonitor();
+}
+function picName(id) {
+  const m = ((M.pic && M.pic.modes) || (M.pc && M.pc.modes) || []).find(x => x.id === id);
+  return m ? m.name : '';
+}
+function renderMonitor() {
+  const pc = M.pc, pic = M.pic;
+  if (!pc) return;
+  const now = pc.now || {}, liveInput = now.pkg === 'com.vt.tv.tvcenter' && now.input;
+  const onPc = liveInput && now.input === pc.input;
+  // Only when it matters: the TV shows another input than the one this PC wakes to (the cable was moved?).
+  const fix = $('#monFix');
+  if (liveInput && !onPc) {
+    const here = pc.onScreenLabel || 'this input';
+    fix.innerHTML = `<span>⚠ The TV is showing <b>${esc(here)}</b>, but this PC wakes to <b>${esc(pc.inputLabel || 'no input')}</b>.</span><button class="on" id="mUseNow">Use ${esc(here)} for this PC</button>`;
+    fix.hidden = false;
+    $('#mUseNow').onclick = () => monSet({ input: now.input }, 'This PC now wakes to ' + here);
+  } else if (!pc.input) {
+    fix.innerHTML = '<span>⚠ No input is set for this PC yet: switch the TV to it, or choose it under Settings › This PC.</span>'; fix.hidden = false;
+  } else fix.hidden = true;
+  // Full-page rows (This PC card)
+  const si = $('#mInput');
+  const iopts = `<option value="">Automatic (the input labelled "computer")</option>` + (M.inputs || []).map(i => `<option value="${esc(i.id)}">${esc(i.label)}</option>`).join('');
+  if (si.dataset.sig !== iopts) { si.innerHTML = iopts; si.dataset.sig = iopts; }
+  if (document.activeElement !== si) si.value = pc.inputSet || '';
+  if (document.activeElement !== $('#mOff')) $('#mOff').value = pc.off;
+  if (document.activeElement !== $('#mTake')) $('#mTake').checked = pc.takeover === 'always';
+  renderPicture(onPc);
+  renderSave(onPc);
+}
+function renderPicture(onPc) {
+  const pic = M.pic, box = $('#mPic');
+  if (!onPc || !pic || !pic.onPc) {
+    const pc = M.pc || {};
+    $('#mPicNote').innerHTML = !M.pc ? 'Reading the TV…'
+      : !pc.pictureControls ? esc((monTv() || {}).name || 'This TV') + " can't adjust its picture from here."
+      : !onPc ? 'The picture controls appear while the computer is on screen. <button id="mShowPc" style="margin-left:8px">Show this PC on the TV</button>'
+      : esc((pic && pic.note) || 'Reading the picture settings…');
+    $('#mPicNote').hidden = false; box.innerHTML = ''; box.dataset.sig = '';
+    const b = $('#mShowPc');
+    if (b) b.onclick = async () => { try { await tvApi(M.id, 'pc', { event: 'on', from: S.machine }); toast('Switching to this PC'); setTimeout(() => loadMonitor(true), 5000); } catch (e) { toast(e.message); } };
+    return;
+  }
+  $('#mPicNote').hidden = true;
+  const sig = JSON.stringify([pic.modes, (pic.settings || []).map(s => [s.key, s.choices, !!s.locked])]);
+  if (box.dataset.sig !== sig) {   // build once; afterwards only values change (so a held slider isn't rebuilt)
+    box.dataset.sig = sig;
+    const rows = [`<div class="pref"><div class="txt"><b>Picture mode</b><span>Each mode keeps its own settings below.</span></div><select data-pq="pic">${pic.modes.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>`];
+    for (const s of pic.settings || []) {
+      const ctl = s.choices
+        ? `<select data-pq="${esc(s.key)}"${s.locked ? ' disabled' : ''}>${s.choices.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>`
+        : `<div class="msl"><input type="range" data-pq="${esc(s.key)}" min="${s.min}" max="${s.max}" step="1"><output data-out="${esc(s.key)}"></output></div>`;
+      rows.push(`<div class="pref${s.locked ? ' locked' : ''}"><div class="txt"><b>${esc(s.label)}</b><span>${esc(s.locked || '')}</span></div>${ctl}</div>`);
+    }
+    box.innerHTML = rows.join('');
+  }
+  const set = (k, v) => {
+    const el = box.querySelector(`[data-pq="${k}"]`);
+    if (el && document.activeElement !== el) el.value = String(v);
+    const o = box.querySelector(`[data-out="${k}"]`);
+    if (o && document.activeElement !== el) o.textContent = v;
+  };
+  set('pic', pic.pic);
+  for (const s of pic.settings || []) set(s.key, s.value);
+}
+// "Save as wake settings": shows whether the picture on screen is the one a wake puts back.
+function renderSave(onPc) {
+  const pc = M.pc, pic = M.pic, ws = pc && pc.wakeSaved, btn = $('#mSave'), note = $('#mSaveNote');
+  const ready = onPc && pic && pic.onPc && pic.settings;
+  btn.hidden = !ready;
+  if (!ready) { note.textContent = ''; return; }
+  const same = ws && ws.pic === pic.pic && pic.settings.every(s => !ws.values || ws.values[s.key] === undefined || ws.values[s.key] === s.value);
+  btn.textContent = same ? 'Saved as wake settings ✓' : 'Save as wake settings';
+  btn.classList.toggle('on', !same);
+  note.textContent = same ? `When this PC wakes, the TV switches to ${pc.inputLabel} with this picture.`
+    : ws ? 'Changed since you saved. Save to make this the picture after a wake.'
+    : `Adjust the picture to your liking, then save: each wake switches to ${pc.inputLabel} and puts this picture back.`;
+}
+$('#mSave').onclick = async () => {
+  const b = $('#mSave'); b.disabled = true;
+  try { M.pc = await tvApi(M.id, 'pc', { saveWake: true }); renderMonitor(); toast('Saved: a wake puts this picture back'); } catch (e) { toast(e.message); }
+  b.disabled = false;
+};
+async function monSet(body, okText) {
+  try { M.pc = await tvApi(M.id, 'pc', body); renderMonitor(); if (okText) toast(okText); loadMonitor(true); } catch (e) { toast(e.message); }
+}
+// Live picture changes: sliders send while moving (at most every 350 ms) and once more on release.
+const pqTimers = {};
+async function pqSend(key, value) {
+  M.sending++;
+  try {
+    const r = await tvApi(M.id, 'pc/picture', { key, value });
+    if (M.pic) {
+      if (key === 'pic') { M.pic.pic = r.value; setTimeout(() => loadMonitor(true), 400); }   // a new mode brings its own settings
+      else { const s = (M.pic.settings || []).find(x => x.key === key); if (s) s.value = r.value; if (key === 'lowblue') setTimeout(() => loadMonitor(true), 400); }
+      renderSave(true);
+    }
+  } catch (e) { toast(e.message); }
+  M.sending--;
+}
+$('#mPic').addEventListener('input', e => {
+  const el = e.target.closest('[data-pq]');
+  if (!el || el.tagName !== 'INPUT') return;
+  const k = el.dataset.pq, o = $('#mPic').querySelector(`[data-out="${k}"]`);
+  if (o) o.textContent = el.value;
+  clearTimeout(pqTimers[k]);
+  pqTimers[k] = setTimeout(() => pqSend(k, +el.value), 350);
+});
+$('#mPic').addEventListener('change', e => {
+  const el = e.target.closest('[data-pq]');
+  if (!el) return;
+  clearTimeout(pqTimers[el.dataset.pq]);
+  pqSend(el.dataset.pq, +el.value);
+  if (el.tagName === 'INPUT') el.blur();
+});
+$('#mInput').addEventListener('change', e => monSet({ input: e.target.value }, 'Saved'));
+$('#mOff').addEventListener('change', e => monSet({ off: e.target.value }, 'Saved'));
+$('#mTake').addEventListener('change', e => monSet({ takeover: e.target.checked ? 'always' : 'idle' }, 'Saved'));
+$('#toFull').onclick = () => setView('full');
+$('#openCf').onclick = $('#openCf2').onclick = () => { const t = monTv(); if (t) openTv(t); };
+$('#tvsToggle').onclick = () => {
+  const on = document.body.classList.toggle('showtvs');
+  $('#tvsToggle').textContent = on ? 'Hide' : 'Show';
+  if (on) setTimeout(() => $('#wallBox').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+};
+$('#toMon').onclick = () => setView('mon');
+function showMonitor() { setView('mon'); }
+$('#monLink').onclick = e => { e.preventDefault(); showMonitor(); };
 
 function renderAdded() {
   $('#addedList').innerHTML = S.tvs.filter(t => t.added).map(t => `<div class="added"><div class="ico">${brandSvg(t.brand)}</div><div class="body">
@@ -363,7 +614,7 @@ function openAdd() {
   $('#addBox').showModal();
   (h ? $('#addKey') : $('#addIp')).focus();
 }
-$('#addBtn').onclick = openAdd;
+$('#addBtn').onclick = $('#addBtn2').onclick = openAdd;
 $('#addCancel').onclick = () => $('#addBox').close();
 $('#addMon').onchange = () => { $('#addLoginRow').hidden = !$('#addMon').checked; };
 $('#addForm').addEventListener('submit', async ev => {
@@ -423,6 +674,7 @@ $('#adbOk').onclick = async () => {
 function fromHash() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h === 'openAdd()') { history.replaceState(null, '', '/'); setTimeout(openAdd, 300); }
+  if (h === 'showMonitor()') { history.replaceState(null, '', '/'); setTimeout(showMonitor, 300); }
 }
 
 (async () => {
@@ -430,6 +682,7 @@ function fromHash() {
   if (S && !S.tvs.some(t => t.added)) openAdd();
   fromHash();
   setInterval(refresh, 4000);
+  setInterval(() => { if (!document.hidden && monTv()) loadMonitor(false); }, 5000);
 })();
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => applyLook());
 </script>

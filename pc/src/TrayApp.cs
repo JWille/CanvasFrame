@@ -493,6 +493,7 @@ namespace CanvasFrameLink
                 mon.DropDownItems.Add(new ToolStripMenuItem(t.Name, null, (s, e) => SetMonitor(t.Id != "" ? t.Id : t.Url)) { Checked = cur == t });
             }
             menu.Items.Add(mon);
+            if (cur != null) menu.Items.Add("Monitor settings…", null, (s, e) => { ShowWindow(); form.Run("showMonitor()"); });
             menu.Items.Add(new ToolStripMenuItem("Start with Windows", null, (s, e) => { Store.S.WithWindows = !Store.S.WithWindows; Store.Save(); ApplyWithWindows(); })
             { Checked = Store.S.WithWindows });
             menu.Items.Add("Add a TV…", null, (s, e) => { ShowWindow(); form.Run("openAdd()"); });

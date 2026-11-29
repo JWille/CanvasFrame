@@ -663,6 +663,7 @@ try { var cfU = new URL(location.href); if (cfU.searchParams.has('look') || cfU.
               <div class="txt"><b>Switch away from apps too</b><span>Off: a waking computer only takes over from CanvasFrame, the screen saver, standby or its own input, so a show you're watching isn't interrupted.</span></div>
               <label class="switch"><input type="checkbox" id="pcTake"><span></span></label>
             </div>
+            <div class="sub" id="pcWake" style="margin-top:8px"></div>
             <div class="sub" id="pcLast" style="margin-top:8px"></div>
           </div>
         </div>
@@ -1968,6 +1969,7 @@ async function loadPc() {
   if (r.offChoices) so.innerHTML = r.offChoices.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   so.value = r.off;
   $('#pcTake').checked = r.takeover === 'always';
+  $('#pcWake').innerHTML = r.wake ? '<b>When the computer wakes:</b> ' + r.wake.map(esc).join(' · ') + (r.offPlan ? '<br><b>When its display turns off:</b> ' + esc(r.offPlan) : '') : '';
   const l = r.last;
   $('#pcLast').textContent = l ? `Last from ${l.from || 'the computer'}: display ${l.event}, ${new Date(l.at).toLocaleString()} · ${l.result}`
     : 'Nothing heard from a computer yet.';

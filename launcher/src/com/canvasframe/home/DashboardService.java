@@ -110,8 +110,18 @@ public class DashboardService extends Service {
     public void onCreate() {
         super.onCreate();
         adb = new AdbClient(this, "127.0.0.1", 5555);
+        vtModel = Config.prefs(this).getString("vt_model", "");
+        if (vtModel.isEmpty()) vtModel = sysProp("ro.vt.product.model");
+        if (vtModel.isEmpty() && "hisense".equals(brand())) pool.execute(() -> {   // not readable by apps: ask the shell once
+            String m = shellOrNull("getprop ro.vt.product.model");
+            if (m != null && m.trim().matches("[A-Za-z0-9-]{3,24}")) {
+                vtModel = m.trim();
+                Config.prefs(this).edit().putString("vt_model", vtModel).apply();
+            }
+        });
         startForeground(1, notification());
         running = true;
+        pool.execute(() -> GearKey.ensure(this));   // remote's gear button while the Google TV launcher is disabled
         new Thread(this::serve, "dashboard-http").start();
         new Thread(this::serveTls, "dashboard-https").start();
         // Activity for the shared site: screen turned on, or a screen saver dismissed. Nearby TVs' screen savers react to it.
@@ -455,6 +465,8 @@ public class DashboardService extends Service {
                 }
                 case "GET /api/pc":       res = pcStatus(); break;
                 case "POST /api/pc":      res = req.has("event") ? pcEvent(req) : pcSet(req); break;
+                case "GET /api/pc/picture":  res = pcPicture(); break;
+                case "POST /api/pc/picture": res = pcPictureSet(req); break;
                 case "POST /api/art":     res = startUi(new Intent(Intent.ACTION_MAIN)
                         .setClassName(ART_PKG, ART_PKG + ".ArtModeActivity")); break;
                 case "POST /api/home": {
@@ -751,10 +763,29 @@ public class DashboardService extends Service {
         return mf.contains("hisense") || mf.contains("vidaa") ? "hisense" : "android";
     }
 
-    /** Human model name: the original Hisense TV keeps its full name; others come from the build. */
+    /** Hisense's own model number (ro.vt.product.model, e.g. 65S7NUA, 75U67KUA): Build.MODEL is a generic "SmartTV 4K".
+     *  Read via SystemProperties if the app may, else once over ADB at start (cached in prefs "vt_model"). */
+    static volatile String vtModel = "";
+
+    static String sysProp(String key) {
+        try {
+            Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, key);
+            return v == null ? "" : v.toString().trim();
+        } catch (Exception e) { return ""; }
+    }
+
+    static boolean hasArtMode(Context c) {
+        try { c.getPackageManager().getPackageInfo(ART_PKG, 0); return true; } catch (Exception e) { return false; }
+    }
+
+    /** Human model name: Hisense from its own model number (the CanvasTV keeps its full name); others come from the build. */
     static String model() {
         switch (brand()) {
-            case "hisense": return "Hisense 65S7NUA CanvasTV";
+            case "hisense": {
+                String m = vtModel.matches("[A-Za-z0-9-]{3,24}") ? vtModel : "";
+                if (m.isEmpty()) return "Hisense TV";
+                return "Hisense " + m + (m.startsWith("65S7") || m.contains("S7N") ? " CanvasTV" : "");
+            }
             case "valerion": return "Valerion " + Build.MODEL;
             default: {
                 String mf = Build.MANUFACTURER, md = Build.MODEL;
@@ -773,7 +804,7 @@ public class DashboardService extends Service {
         o.put("ip", lanIp());
         o.put("uptimeSec", SystemClock.elapsedRealtime() / 1000);
         o.put("screenOn", getSystemService(PowerManager.class).isInteractive());
-        o.put("features", new JSONObject().put("screensaver", true).put("site", true).put("pcLink", true));
+        o.put("features", new JSONObject().put("screensaver", true).put("site", true).put("pcLink", true).put("art", hasArtMode(this)));
 
         ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
         getSystemService(ActivityManager.class).getMemoryInfo(mi);
@@ -1175,6 +1206,8 @@ public class DashboardService extends Service {
     // the screen saver, standby or the PC's own input; always = also over other apps and inputs).
 
     static final String PC_INPUT = "pc_input", PC_PIC = "pc_pic", PC_OFF = "pc_off", PC_TAKE = "pc_takeover";
+    /** "Save as wake settings": {pic, values:{key: value}} of the PC's input, put back after a wake (keys from PQ). */
+    static final String PC_WAKE = "pc_wake";
     /** Picture mode numbers (Hsp "pic") and their SDR names on this model. */
     private static final String[] PIC_NAMES = {"Vivid", "Standard", "Energy Saving", "Theater Day", "PC/Game", "Sports",
             "Theater Night", "Filmmaker Mode"};
@@ -1242,8 +1275,136 @@ public class DashboardService extends Service {
                 .put("inputLabel", in.isEmpty() ? "" : inputLabel(in))
                 .put("pic", p.getInt(PC_PIC, -1)).put("off", p.getString(PC_OFF, "home")).put("takeover", p.getString(PC_TAKE, "idle"))
                 .put("modes", modes).put("now", now).put("last", pcLast == null ? JSONObject.NULL : pcLast);
-        if (!in.isEmpty() && onInput(now, in)) o.put("picNow", picMode(-1));   // per input: only meaningful while the PC is on screen
+        int picNow = -1;
+        if (!in.isEmpty() && onInput(now, in)) o.put("picNow", picNow = picMode(-1));   // per input: only meaningful while the PC is on screen
+        if (LIVE_TV.equals(now.optString("pkg")) && now.has("input")) o.put("onScreenLabel", inputLabel(now.optString("input")));
+        // What the next "display on" from the PC will do, in words (CanvasFrame Link and the dashboard show it as is).
+        JSONArray wake = new JSONArray();
+        int pic = p.getInt(PC_PIC, -1);
+        if (in.isEmpty()) wake.put("Nothing: no input is set for the computer");
+        else {
+            wake.put("Wake the TV if it's off, in standby or showing the screen saver");
+            wake.put("Switch to " + inputLabel(in));
+            if (pic >= 0 && pic < PIC_NAMES.length) wake.put("Set the picture mode to " + PIC_NAMES[pic]
+                    + (picNow >= 0 && picNow != pic && picNow < PIC_NAMES.length ? " (it's " + PIC_NAMES[picNow] + " now)" : ""));
+            else wake.put("Leave the picture mode as it is");
+            if (wakeSaved() != null) wake.put("Put back the saved picture settings (brightness, contrast, colour…)");
+            wake.put("always".equals(p.getString(PC_TAKE, "idle")) ? "Also take over from apps and other inputs"
+                    : "Only from CanvasFrame, the screen saver, standby or the computer's own input (not over an app or another input)");
+        }
+        o.put("wake", wake);
+        String off = p.getString(PC_OFF, "home");
+        o.put("offPlan", off.equals("none") ? "Stay on the computer's input" : (off.equals("saver") ? "Start the screen saver" : "Open CanvasFrame")
+                + " (only if the computer's input is on screen then)");
+        o.put("pictureControls", true);
+        JSONObject ws = wakeSaved();
+        o.put("wakeSaved", ws == null ? JSONObject.NULL : ws);
         return o;
+    }
+
+    // Picture settings of the PC's input, read and changed live through Hsp "pq" (Hisense VideoManager calls). Values mapped with
+    // the user on 2026-11-28: the menu's "Brightness" is the backlight and its "Black Level" is HSP Brightness.
+    // {key, HSP name, label, min, max, choices ("n=Name|..."; empty = slider), note}
+    private static final String[][] PQ = {
+            {"backlight", "BacklightPercent", "Brightness", "0", "100", "", "The backlight"},
+            {"contrast", "Contrast", "Contrast", "0", "100", "", ""},
+            {"blacklevel", "Brightness", "Black level", "-50", "50", "", ""},
+            {"colour", "Saturation", "Colour", "0", "100", "", ""},
+            {"sharpness", "Sharpness", "Sharpness", "0", "50", "", ""},
+            {"tint", "Tint", "Tint", "-50", "50", "", ""},
+            {"lowblue", "LowBlueLight", "Low blue light", "0", "5", "0=Off|1=On|5=Auto", ""},
+            {"colortemp", "ColorTemperature", "Colour temperature", "0", "3", "0=Warm 1|1=Warm 2|2=Standard|3=Cool", ""},
+            {"dynbl", "DynamicBacklight", "Dynamic backlight control", "0", "3", "0=Off|1=Low|2=Medium|3=High", ""},
+            {"darkdetail", "DarkDetail", "Dark detail", "0", "1", "0=Off|1=On", ""},
+    };
+
+    private static String[] pqRow(String key) {
+        for (String[] r : PQ) if (r[0].equals(key)) return r;
+        return null;
+    }
+
+    private static Map<String, Integer> pqParse(String out) {
+        Map<String, Integer> m = new java.util.HashMap<>();
+        int i = out == null ? -1 : out.lastIndexOf("OK");
+        if (i < 0) return m;
+        for (String kv : out.substring(i + 2).trim().split("\\s+")) {
+            int e = kv.indexOf('=');
+            if (e > 0) try { m.put(kv.substring(0, e), Integer.parseInt(kv.substring(e + 1))); } catch (NumberFormatException ignored) { }
+        }
+        return m;
+    }
+
+    private JSONObject wakeSaved() {
+        String w = Config.prefs(this).getString(PC_WAKE, "");
+        try { return w.isEmpty() ? null : new JSONObject(w); } catch (JSONException e) { return null; }
+    }
+
+    /** After a wake: puts the saved picture values back on the PC's input (only while it's on screen). */
+    private void pcApplyWake(int gen, String in) {
+        JSONObject ws = wakeSaved(), vals = ws == null ? null : ws.optJSONObject("values");
+        if (vals == null || pcGen.get() != gen) return;
+        try {
+            if (!onInput(screenNow(), in)) return;
+            StringBuilder cmd = new StringBuilder("pq apply");
+            for (String[] r : PQ) if (vals.has(r[0])) cmd.append(' ').append(r[1]).append('=').append(Math.max(Integer.parseInt(r[3]), Math.min(Integer.parseInt(r[4]), vals.optInt(r[0]))));
+            android.util.Log.e("CanvasFrame", "pc: wake settings " + shellOrNull(hspCmd(cmd.toString())));
+        } catch (Exception e) { android.util.Log.e("CanvasFrame", "pc wake settings: " + e); }
+    }
+
+    private JSONObject pcPicture() throws JSONException {
+        String in = pcInput();
+        JSONObject now = screenNow(), o = new JSONObject().put("input", in).put("inputLabel", in.isEmpty() ? "" : inputLabel(in));
+        boolean onPc = !in.isEmpty() && onInput(now, in);
+        o.put("onPc", onPc);
+        if (!onPc) return o.put("note", in.isEmpty() ? "Choose the computer's input first." : "Shown while " + inputLabel(in) + " is on screen.");
+        StringBuilder names = new StringBuilder("pq get PictureMode isHDR isGame");
+        for (String[] r : PQ) names.append(' ').append(r[1]);
+        Map<String, Integer> v = pqParse(shellOrNull(hspCmd(names.toString())));
+        if (v.isEmpty()) return o.put("note", "The TV's picture settings didn't answer (debugging off?).");
+        boolean hdr = Integer.valueOf(1).equals(v.get("isHDR"));
+        o.put("hdr", hdr).put("game", Integer.valueOf(1).equals(v.get("isGame")));
+        JSONArray modes = new JSONArray();
+        for (int i = 0; i < PIC_NAMES.length; i++) {
+            if (hdr && i == 6) continue;   // no Theater Night for HDR signals
+            String n = PIC_NAMES[i];
+            if (hdr) n = i == 7 ? "Filmmaker Mode" : "HDR " + (i == 3 ? "Theater" : i == 4 ? "Game" : n);
+            modes.put(new JSONObject().put("id", i).put("name", n));
+        }
+        o.put("modes", modes).put("pic", v.containsKey("PictureMode") ? v.get("PictureMode") : -1);
+        JSONArray list = new JSONArray();
+        Integer lowBlue = v.get("LowBlueLight");
+        for (String[] r : PQ) {
+            if (!v.containsKey(r[1])) continue;
+            JSONObject s = new JSONObject().put("key", r[0]).put("label", r[2]).put("value", v.get(r[1]))
+                    .put("min", Integer.parseInt(r[3])).put("max", Integer.parseInt(r[4]));
+            if (!r[5].isEmpty()) {
+                JSONArray ch = new JSONArray();
+                for (String c : r[5].split("\\|")) { String[] kv = c.split("=", 2); ch.put(new JSONObject().put("id", Integer.parseInt(kv[0])).put("name", kv[1])); }
+                s.put("choices", ch);
+            }
+            if (r[0].equals("colortemp") && lowBlue != null && lowBlue != 0) s.put("locked", "Locked while Low blue light is on");
+            if (!r[6].isEmpty()) s.put("note", r[6]);
+            list.put(s);
+        }
+        return o.put("settings", list);
+    }
+
+    private JSONObject pcPictureSet(JSONObject req) throws JSONException {
+        String in = pcInput(), key = req.optString("key");
+        if (in.isEmpty() || !onInput(screenNow(), in)) throw new IllegalArgumentException("Only while the computer's input is on screen");
+        int val = req.optInt("value", Integer.MIN_VALUE);
+        if (val == Integer.MIN_VALUE) throw new IllegalArgumentException("value missing");
+        if (key.equals("pic")) {
+            if (val < 0 || val >= PIC_NAMES.length) throw new IllegalArgumentException("unknown picture mode");
+            return new JSONObject().put("key", "pic").put("value", picMode(val));
+        }
+        String[] r = pqRow(key);
+        if (r == null) throw new IllegalArgumentException("unknown setting");
+        if (!r[5].isEmpty() && !("|" + r[5]).contains("|" + val + "=")) throw new IllegalArgumentException("not a choice of " + r[2]);
+        val = Math.max(Integer.parseInt(r[3]), Math.min(Integer.parseInt(r[4]), val));
+        Integer got = pqParse(shellOrNull(hspCmd("pq set " + r[1] + " " + val))).get(r[1]);
+        if (got == null) throw new IllegalStateException("The TV didn't take it");
+        return new JSONObject().put("key", key).put("value", got);
     }
 
     private JSONObject pcSet(JSONObject req) throws JSONException {
@@ -1252,6 +1413,17 @@ public class DashboardService extends Service {
         if (req.has("pic")) e.putInt(PC_PIC, Math.max(-1, Math.min(PIC_NAMES.length - 1, req.optInt("pic", -1))));
         if (req.has("off")) e.putString(PC_OFF, req.optString("off").matches("home|saver|none") ? req.optString("off") : "home");
         if (req.has("takeover")) e.putString(PC_TAKE, "always".equals(req.optString("takeover")) ? "always" : "idle");
+        if (req.optBoolean("saveWake")) {
+            JSONObject pic = pcPicture();
+            if (!pic.optBoolean("onPc") || !pic.has("settings")) throw new IllegalArgumentException(pic.optString("note", "Only while the computer's input is on screen"));
+            JSONObject vals = new JSONObject();
+            JSONArray list = pic.getJSONArray("settings");
+            for (int i = 0; i < list.length(); i++) vals.put(list.getJSONObject(i).getString("key"), list.getJSONObject(i).getInt("value"));
+            int mode = pic.optInt("pic", -1);
+            e.putString(PC_WAKE, new JSONObject().put("pic", mode).put("values", vals).put("at", System.currentTimeMillis()).toString());
+            if (mode >= 0) e.putInt(PC_PIC, mode);
+        }
+        if (req.optBoolean("clearWake")) e.remove(PC_WAKE);
         e.apply();
         return pcStatus();
     }
@@ -1311,12 +1483,12 @@ public class DashboardService extends Service {
             if ("saver".equals(screenNow().optString("screen"))) { shellOrNull("input keyevent KEYCODE_WAKEUP"); Thread.sleep(800); }
             if (pcGen.get() != gen) return;
             if (!there || !onInput(screenNow(), in)) { switchInput(in); Thread.sleep(2500); }
-            if (pic < 0) return;
+            if (pic < 0) { pcApplyWake(gen, in); return; }
             boolean ok = false;
             for (int i = 0; i < 5 && pcGen.get() == gen; i++) {
                 if (onInput(screenNow(), in)) {
                     int cur = picMode(-1);
-                    if (cur == pic) { if (ok) return; ok = true; }   // right twice in a row: settled
+                    if (cur == pic) { if (ok) { pcApplyWake(gen, in); return; } ok = true; }   // right twice in a row: settled
                     else if (cur >= 0) { ok = false; android.util.Log.e("CanvasFrame", "pc: picture mode " + cur + " -> " + pic); picMode(pic); }
                 }
                 Thread.sleep(2000);

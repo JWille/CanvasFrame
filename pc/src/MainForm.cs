@@ -94,6 +94,12 @@ namespace CanvasFrameLink
                 e.Cancel = true;
                 try { System.Diagnostics.Process.Start(e.Uri); } catch { }
             };
+            core.NavigationCompleted += (s, e) =>
+            {
+                if (!IsTvUrl(core.Source)) return;
+                string label = TrayApp.I.MonitorTv() != null ? "PC monitor" : "Settings";
+                _ = core.ExecuteScriptAsync("window.__cfBackLabel && window.__cfBackLabel(" + Net.ToJson(label) + ")");
+            };
             core.DocumentTitleChanged += (s, e) => Text = core.DocumentTitle == "" || core.DocumentTitle == "CanvasFrame" ? "CanvasFrame" : core.DocumentTitle + " · CanvasFrame";
             await core.AddScriptToExecuteOnDocumentCreatedAsync(BackButtonScript);
             core.Navigate(HOME);
@@ -102,14 +108,17 @@ namespace CanvasFrameLink
             pendingScripts.Clear();
         }
 
-        /// <summary>On a TV's dashboard: a small "All TVs" button back to the app page, in the dashboard's own colours.</summary>
+        /// <summary>On a TV's dashboard: a small button back to the app page, in the dashboard's own colours. It reads
+        /// "PC monitor" (the app opens on the monitor view) or "Settings" when no monitor is chosen; the label is set after
+        /// each navigation (NavigationCompleted), since the monitor can change while the window is open.</summary>
         const string BackButtonScript = @"
 (function () {
   if (location.hostname === 'canvasframe.local') return;
   document.addEventListener('DOMContentLoaded', function () {
     var b = document.createElement('button');
-    b.textContent = '← All TVs';
-    b.title = 'Back to all your CanvasFrame TVs';
+    b.textContent = '← PC monitor';
+    b.title = 'Back to CanvasFrame on this PC';
+    window.__cfBackLabel = function (t) { b.textContent = '← ' + t; };
     b.className = 'on';
     b.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:9999;font-weight:600;box-shadow:0 4px 18px rgba(0,0,0,.45)';
     b.onclick = function () { location.href = 'https://canvasframe.local/'; };

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gear_key_desc">Makes the remote\'s settings (gear) button open Settings while CanvasFrame is the home screen. Reads only that button; sees nothing on screen.</string>
+</resources>

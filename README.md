@@ -37,7 +37,7 @@ There is no cloud account and no server to keep running. Everything stays on you
 | **The home screen** | An app that takes over the TV's Home button. On Android it's a normal app; on LG it's a small web app plus a service that runs on the TV. |
 | **The dashboard** | A web page every TV serves itself at `https://<tv-address>:9443`. Same page, same look, on every platform. |
 | **The mesh** | The TVs talk to each other directly and keep one shared setup in sync. No TV is in charge. |
-| **CanvasFrame Link** | An optional Windows tray app: all your TVs in one window, and the "my PC's monitor follows my PC" link. |
+| **CanvasFrame Link** | An optional Windows tray app. With a TV as your PC monitor it becomes that monitor's controls (picture, wake settings); it also shows all your TVs in one window. |
 
 **No root on Google TV, nothing uninstalled, and every change can be undone.** On Android, CanvasFrame gets its extra
 abilities through the TV's own developer connection (ADB), which you switch on once. On LG it needs a TV that has
@@ -337,10 +337,29 @@ how long the card stays (5 seconds over your PC works well).
 
 ## CanvasFrame Link for Windows
 
-![CanvasFrame Link: all TVs with live previews, and the This PC section](docs/images/pc-app.jpg)
-
 A small tray app. Download it from any TV's dashboard (Overview → *CanvasFrame for Windows*). It installs for your
 user, adds itself to the Start menu, and the download already knows which TV it came from.
+
+### When a TV is your PC monitor
+
+<p align="center"><img src="docs/images/pc-monitor.jpg" width="560" alt="CanvasFrame Link's Monitor page: picture mode, brightness, contrast, black level, colour, sharpness and tint sliders, low blue light, colour temperature, dynamic backlight and dark detail, and a Save as wake settings button"></p>
+
+Choose **Monitor for this PC** and the app opens like a monitor's own menu, not a TV app:
+
+- **Picture controls that apply as you move them:** picture mode, brightness, contrast, black level, colour, sharpness,
+  tint, low blue light, colour temperature, dynamic backlight and dark detail. They only ever change the PC's input,
+  and only while it's on screen. (Hisense Google TVs; the names match the TV's own Picture menu.)
+- **Save as wake settings.** Set the picture the way you like it and save: every time the PC wakes, the TV switches to
+  the PC and puts that exact picture back. The button shows **Saved ✓** while the picture on screen is the saved one.
+- **Moved the cable?** If the TV is showing a different input from the one the PC wakes to, a warning offers
+  **Use HDMI n for this PC** in one click. Nothing else clutters the page.
+- **Settings ›** holds the monitor's settings (which TV, the computer's input, what happens when the display turns off,
+  the login-screen service, start with Windows), with **Open CanvasFrame ›** to go to the TV's full dashboard and the
+  rest of your TVs. The tray menu has **Monitor settings…** too.
+
+### Everything else
+
+![CanvasFrame Link: all TVs with live previews, and the This PC section](docs/images/pc-app.jpg)
 
 - **All your TVs in one window**, with the same live wall as the dashboard. Open any TV's full dashboard inside it,
   already signed in.
@@ -364,7 +383,7 @@ happen:
 
 | When the PC... | The TV... |
 |---|---|
-| starts, wakes or shows the login screen | wakes up (by Wake-on-LAN if it was off), switches to the PC's input, and sets the picture mode you chose (e.g. Game mode for a cabinet, Filmmaker for a media PC) |
+| starts, wakes or shows the login screen | wakes up (by Wake-on-LAN if it was off), switches to the PC's input, and sets the picture mode you chose (e.g. Game mode for a cabinet, Filmmaker for a media PC), or on a Hisense the whole picture you saved with **Save as wake settings** |
 | turns its display off or sleeps | does what you chose: back to CanvasFrame, the screen saver, screen off, or power off |
 | shuts down | the same as display off |
 
@@ -490,6 +509,8 @@ its own.
 | `POST /api/key`, `/api/input`, `/api/launch`, `/api/volume` | Remote keys, switch input, open an app, volume |
 | `POST /api/screensaver {preview:true}` | Start the screen saver now |
 | `POST /api/pc {event:"on"\|"off"}` | The PC-monitor link: switch to the PC (with picture mode) or back |
+| `GET /api/pc/picture`, `POST /api/pc/picture {key, value}` | The PC input's picture settings, read and changed live (Hisense; only while the PC's input is on screen) |
+| `POST /api/pc {saveWake:true}` | Save the PC input's current picture as the one a wake puts back |
 | `POST /api/wol {id}` | Wake another TV with Wake-on-LAN |
 | `GET /api/roomlight` | The room-light reading and how much the TV would dim |
 | `POST /api/doorbell/test {kind}` | Show a doorbell alert (good for automations) |
